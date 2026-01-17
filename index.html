@@ -1,0 +1,238 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+    <title>Rekap Perbaikan - Multi Export</title>
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/jspdf/2.5.1/jspdf.umd.min.js"></script>
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/jspdf-autotable/3.5.25/jspdf.plugin.autotable.min.js"></script>
+    <script src="https://unpkg.com/docx@7.1.0/build/index.js"></script>
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/FileSaver.js/2.0.5/FileSaver.min.js"></script>
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js"></script>
+
+    <style>
+        body { font-family: 'Segoe UI', sans-serif; margin: 20px; background: #f0f2f5; }
+        .container { max-width: 950px; background: white; padding: 25px; border-radius: 12px; box-shadow: 0 4px 15px rgba(0,0,0,0.1); margin: auto; }
+        .form-group { margin-bottom: 15px; }
+        label { display: block; margin-bottom: 5px; font-weight: bold; }
+        input { width: 100%; padding: 10px; box-sizing: border-box; border: 1px solid #ddd; border-radius: 6px; }
+        .button-group { margin-top: 20px; display: flex; gap: 8px; flex-wrap: wrap; }
+        button { padding: 10px 15px; cursor: pointer; border: none; border-radius: 6px; font-weight: bold; transition: 0.2s; }
+        
+        .btn-add { background: #28a745; color: white; }
+        .btn-update { background: #007bff; color: white; display: none; }
+        .btn-pdf { background: #dc3545; color: white; }
+        .btn-word { background: #2b579a; color: white; }
+        .btn-excel { background: #1d6f42; color: white; }
+        
+        table { width: 100%; border-collapse: collapse; margin-top: 25px; }
+        th, td { border: 1px solid #eee; padding: 12px; text-align: left; }
+        th { background-color: #007bff; color: white; }
+        .btn-edit { background: #ffc107; margin-right: 5px; }
+        .btn-del { background: #eb4d4b; color: white; }
+        .total-row { font-weight: bold; background: #e9ecef !important; }
+    </style>
+</head>
+<body>
+
+<div class="container">
+    <h2>🛠️ Rekap Perbaikan Ruangan</h2>
+    
+    <div class="form-group">
+        <label>Bulan & Tahun:</label>
+        <input type="month" id="periode">
+    </div>
+    <div class="form-group">
+        <label>Nama Ruangan:</label>
+        <input type="text" id="ruangan" placeholder="Nama Ruangan">
+    </div>
+    <div class="form-group">
+        <label>Jumlah Perbaikan:</label>
+        <input type="number" id="jumlah" placeholder="0">
+    </div>
+    
+    <div class="button-group">
+        <button id="btnAdd" class="btn-add" onclick="tambahData()">➕ Tambah Data</button>
+        <button id="btnUpdate" class="btn-update" onclick="simpanEdit()">💾 Simpan Perubahan</button>
+        <button class="btn-pdf" onclick="generatePDF()">📄 PDF</button>
+        <button class="btn-word" onclick="generateWord()">📝 Word</button>
+        <button class="btn-excel" onclick="generateExcel()">📊 Excel</button>
+    </div>
+
+    <table id="tabelData">
+        <thead>
+            <tr>
+                <th>Periode</th>
+                <th>Nama Ruangan</th>
+                <th>Jumlah</th>
+                <th>Aksi</th>
+            </tr>
+        </thead>
+        <tbody id="bodyTabel"></tbody>
+        <tfoot>
+            <tr class="total-row">
+                <td colspan="2" style="text-align: right;">TOTAL:</td>
+                <td id="totalAngka">0</td>
+                <td></td>
+            </tr>
+        </tfoot>
+    </table>
+</div>
+
+<script>
+    let dataRekap = JSON.parse(localStorage.getItem('dataPerbaikan')) || [];
+    let idSedangDiedit = null;
+
+    updateTabel();
+
+    function tambahData() {
+        const periode = document.getElementById('periode').value;
+        const ruangan = document.getElementById('ruangan').value;
+        const jumlah = parseInt(document.getElementById('jumlah').value);
+        if (!periode || !ruangan || isNaN(jumlah)) return alert("Isi semua kolom!");
+        dataRekap.push({ periode, ruangan, jumlah });
+        selesaikanAksi();
+    }
+
+    function persiapanEdit(index) {
+        idSedangDiedit = index;
+        const item = dataRekap[index];
+        document.getElementById('periode').value = item.periode;
+        document.getElementById('ruangan').value = item.ruangan;
+        document.getElementById('jumlah').value = item.jumlah;
+        document.getElementById('btnAdd').style.display = 'none';
+        document.getElementById('btnUpdate').style.display = 'inline-block';
+    }
+
+    function simpanEdit() {
+        dataRekap[idSedangDiedit] = {
+            periode: document.getElementById('periode').value,
+            ruangan: document.getElementById('ruangan').value,
+            jumlah: parseInt(document.getElementById('jumlah').value)
+        };
+        document.getElementById('btnAdd').style.display = 'inline-block';
+        document.getElementById('btnUpdate').style.display = 'none';
+        idSedangDiedit = null;
+        selesaikanAksi();
+    }
+
+    function hapusData(index) {
+        if (confirm("Hapus data ini?")) {
+            dataRekap.splice(index, 1);
+            selesaikanAksi();
+        }
+    }
+
+    function selesaikanAksi() {
+        dataRekap.sort((a, b) => {
+            if (a.periode !== b.periode) return a.periode.localeCompare(b.periode);
+            return a.ruangan.localeCompare(b.ruangan);
+        });
+        localStorage.setItem('dataPerbaikan', JSON.stringify(dataRekap));
+        resetForm();
+        updateTabel();
+    }
+
+    function updateTabel() {
+        const tbody = document.getElementById('bodyTabel');
+        const totalElem = document.getElementById('totalAngka');
+        tbody.innerHTML = '';
+        let total = 0;
+        dataRekap.forEach((item, index) => {
+            tbody.innerHTML += `<tr>
+                <td>${item.periode}</td>
+                <td>${item.ruangan}</td>
+                <td>${item.jumlah}</td>
+                <td>
+                    <button class="btn-edit" onclick="persiapanEdit(${index})">Edit</button>
+                    <button class="btn-del" onclick="hapusData(${index})">Hapus</button>
+                </td>
+            </tr>`;
+            total += item.jumlah;
+        });
+        totalElem.innerText = total;
+    }
+
+    function resetForm() {
+        document.getElementById('ruangan').value = '';
+        document.getElementById('jumlah').value = '';
+    }
+
+    // --- EXPORT EXCEL ---
+    function generateExcel() {
+        if (dataRekap.length === 0) return alert("Data kosong!");
+        
+        // Persiapkan data untuk Excel
+        const rows = dataRekap.map(item => ({
+            "Bulan/Tahun": item.periode,
+            "Nama Ruangan": item.ruangan,
+            "Jumlah": item.jumlah
+        }));
+
+        // Tambahkan baris total
+        const total = dataRekap.reduce((sum, item) => sum + item.jumlah, 0);
+        rows.push({ "Bulan/Tahun": "TOTAL", "Nama Ruangan": "", "Jumlah": total });
+
+        const worksheet = XLSX.utils.json_to_sheet(rows);
+        const workbook = XLSX.utils.book_new();
+        XLSX.utils.book_append_sheet(workbook, worksheet, "Laporan Perbaikan");
+
+        // Download file
+        XLSX.writeFile(workbook, "Laporan_Perbaikan.xlsx");
+    }
+
+    // --- EXPORT PDF (Sama seperti sebelumnya) ---
+    function generatePDF() {
+        const { jsPDF } = window.jspdf;
+        const doc = new jsPDF();
+        doc.text("REKAP SPBK 2025", 14, 20);
+        const rows = dataRekap.map(item => [item.periode, item.ruangan, item.jumlah]);
+        const total = dataRekap.reduce((sum, item) => sum + item.jumlah, 0);
+        doc.autoTable({
+            startY: 30,
+            head: [['Periode', 'Nama Ruangan', 'Jumlah']],
+            body: rows,
+            foot: [['', 'TOTAL', total]]
+        });
+        doc.save("Laporan.pdf");
+    }
+
+    // --- EXPORT WORD (Sama seperti sebelumnya) ---
+    function generateWord() {
+        const { Document, Packer, Paragraph, Table, TableRow, TableCell, WidthType, TextRun } = docx;
+        const total = dataRekap.reduce((sum, item) => sum + item.jumlah, 0);
+        const headerRow = new TableRow({
+            children: [
+                new TableCell({ children: [new Paragraph("Bulan/Tahun")] }),
+                new TableCell({ children: [new Paragraph("Nama Ruangan")] }),
+                new TableCell({ children: [new Paragraph("Jumlah")] }),
+            ],
+        });
+        const dataRows = dataRekap.map(item => new TableRow({
+            children: [
+                new TableCell({ children: [new Paragraph(item.periode)] }),
+                new TableCell({ children: [new Paragraph(item.ruangan)] }),
+                new TableCell({ children: [new Paragraph(item.jumlah.toString())] }),
+            ],
+        }));
+        const footerRow = new TableRow({
+            children: [
+                new TableCell({ children: [new Paragraph("TOTAL")], columnSpan: 2 }),
+                new TableCell({ children: [new Paragraph(total.toString())] }),
+            ],
+        });
+        const doc = new Document({
+            sections: [{
+                children: [
+                    new Paragraph({ children: [new TextRun({ text: "LAPORAN PERBAIKAN RUANGAN", bold: true, size: 32 })] }),
+                    new Table({
+                        width: { size: 100, type: WidthType.PERCENTAGE },
+                        rows: [headerRow, ...dataRows, footerRow],
+                    }),
+                ],
+            }],
+        });
+        Packer.toBlob(doc).then(blob => saveAs(blob, "Laporan_Perbaikan.docx"));
+    }
+</script>
+
+</body>
+</html>
